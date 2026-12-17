@@ -75,6 +75,14 @@ Online, 10 wrong PINs from one place lock that place out for 15 minutes, and the
 demo PINs only while they still work. To bring data from a computer copy online, export the CSVs there
 and import them online.
 
+## Daily totals for the money sheet
+
+`GET /api/daily-totals?key=...&from=2026-12-17` gives each day's money in (done trips), cash and online
+split, and expenses (opening balance left out, demo entries left out). It is read-only and shows only
+totals. It works only when `SHEET_SYNC_KEY` (16 or more characters) is set in Vercel and the same key is
+passed; otherwise it answers "Not found". The "Mainali Money In & Out Dashboard" Google Sheet reads it every
+hour with a small Apps Script to fill its Transport tab.
+
 To try the online version on your own computer: `npm install`, then
 `DATABASE_URL=postgres://... node server.js`.
 
