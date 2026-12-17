@@ -58,12 +58,14 @@
       <nav id="nav" aria-label="Main"></nav>
       <div class="side-foot">
         <div class="who-chip"><span class="avatar" id="avatar"></span><span><b id="who"></b><small id="role"></small></span></div>
+        <button class="btn ghost sm" id="my-pin">My PIN</button>
         <button class="btn ghost sm" id="logout">Log out</button>
       </div>
     </aside>
     <header class="mobilebar">
       <span class="logo-slot" data-logo="brand/logo.svg"></span>
       <span class="sr-only" id="biz-name">Mainali Tour &amp; Travels</span>
+      <button class="btn ghost sm" type="button" onclick="document.getElementById('my-pin').click()">My PIN</button>
       <button class="btn ghost sm" type="button" onclick="document.getElementById('logout').click()">Log out</button>
     </header>
     <main id="view"></main>

@@ -50,6 +50,19 @@ $('#login-form').addEventListener('submit', async e => {
 });
 $('#logout').addEventListener('click', async () => { await api('logout', { method: 'POST' }).catch(() => {}); S.user = null; showLogin(); });
 
+$('#my-pin').addEventListener('click', () => openModal(`<h2>Change my PIN</h2><div class="form-grid">
+    <label>Current PIN<input name="current" type="password" inputmode="numeric" autocomplete="current-password" required></label>
+    <label>New PIN (4 to 8 digits)<input name="pin" type="password" inputmode="numeric" pattern="\\d{4,8}" autocomplete="new-password" required></label>
+    <label>New PIN again<input name="again" type="password" inputmode="numeric" autocomplete="new-password" required></label>
+    <p class="full muted small">You stay logged in here. Any other phone or computer where you're logged in will ask for the new PIN.</p>
+  </div>${actions(false)}`,
+  async obj => {
+    if (obj.pin !== obj.again) throw new Error('The two new PINs are not the same');
+    const r = await api('my-pin', { method: 'PUT', body: { current: obj.current, pin: obj.pin } });
+    if (r.demoPins !== undefined) S.user.demoPins = r.demoPins;
+    toast('PIN changed');
+  }));
+
 async function start() {
   await reload();
   $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');

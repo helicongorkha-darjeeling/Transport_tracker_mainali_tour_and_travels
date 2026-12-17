@@ -23,7 +23,8 @@ It opens http://localhost:3000. Log in:
 | Owner | `1234` | Dashboard, day sheet, driver cash, drivers & cars, activity log, import/export |
 | Mehboob (staff) | `1111` | Dashboard (to look at), day sheet and driver cash (records handovers) |
 
-Change the PINs before real use: log in as owner, **Import / export → Logins and PINs**.
+Change the PINs before real use: log in as owner, **Import / export → Logins and PINs**. Anyone can also
+change their own PIN with **My PIN** (next to Log out) by typing their current PIN first.
 
 The first start creates `data/db.json` with **made-up demo data** (45 days, the 13 drivers from
 the sheet) so the dashboard has something to show. To use your real data:
