@@ -109,9 +109,9 @@ nav a.active { color: #fff; background: var(--side-active); }
 nav a.active::before { content: ""; position: absolute; left: -16px; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0; background: var(--mh-gold); }
 .ico { width: 20px; height: 20px; flex: none; }
 nav a.active .ico { color: var(--mh-gold); }
-.side-foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+.side-foot { margin-top: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
   padding: 14px 6px 0; border-top: 1px solid rgba(255,255,255,.08); }
-.who-chip { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.who-chip { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 0 100%; }
 .who-chip b { display: block; font-weight: 600; font-size: 14px; color: var(--side-text); }
 .who-chip small { display: block; color: var(--side-muted); font-size: 12px; }
 .avatar { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; flex: none;
