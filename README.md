@@ -84,6 +84,10 @@ totals. It works only when `SHEET_SYNC_KEY` (16 or more characters) is set in Ve
 passed; otherwise it answers "Not found". The "Mainali Money In & Out Dashboard" Google Sheet reads it every
 hour with a small Apps Script to fill its Transport tab.
 
+The cashbook app (Mainalis_cashbook) reads the same totals live, each time its Transport pages load, with
+its own key: `CASHBOOK_SYNC_KEY` here, and the same value as `TRACKER_SYNC_KEY` in the cashbook's Vercel
+project. Either key works; changing one does not break the other reader.
+
 To try the online version on your own computer: `npm install`, then
 `DATABASE_URL=postgres://... node server.js`.
 
