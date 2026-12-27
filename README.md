@@ -16,14 +16,10 @@ You need [Node.js](https://nodejs.org) 18 or newer (the LTS download). Nothing e
   Downloads (like `~/Downloads/node-v26.13.1-darwin-arm64`). **Windows:** double-click `Start Tracker.bat`.
 - Or in a terminal: `node server.js`
 
-It opens http://localhost:3000. Log in:
-
-| Who | PIN | Sees |
-|---|---|---|
-| Owner | `1234` | Dashboard, day sheet, driver cash, drivers & cars, activity log, import/export |
-| Mehboob (staff) | `1111` | Dashboard (to look at), day sheet and driver cash (records handovers) |
-
-Change the PINs before real use: log in as owner, **Import / export → Logins and PINs**. Anyone can also
+It opens http://localhost:3000. Set distinct `OWNER_PIN` and `STAFF_PIN` values before first use.
+For an existing offline demo, the local logins are in the private `data/db.json` file.
+The owner can see which accounts still use a default PIN under **Import / export → Logins and PINs**.
+Change each one before entering real data. Anyone can also
 change their own PIN with **My PIN** (next to Log out) by typing their current PIN first.
 
 The first start creates `data/db.json` with **made-up demo data** (45 days, the 13 drivers from
@@ -72,11 +68,31 @@ One-time setup:
 With another Postgres instead of Neon, put its address in `DATABASE_URL` yourself (for Supabase, use
 the **Transaction pooler** address from **Connect**, because Vercel can't reach the direct one).
 
-Online, 10 wrong PINs from one place lock that place out for 15 minutes, and the login page shows the
-demo PINs only while they still work. To bring data from a computer copy online, export the CSVs there
-and import them online.
+Online, 10 wrong PINs from one place lock that place out for 15 minutes.
+The public login page never lists PINs. Hiding them does not invalidate an existing PIN.
+
+## Dated backups
+
+1. On the live site, sign in as owner and choose **Import / export → Download dated backup**.
+   Save the ZIP with the five CSVs for drivers, places, trips, expenses and handovers.
+   Its README includes the export time in India, environment, record counts and Git version when available.
+   Keep separate database backups for settings, logins and activity history.
+2. On a Mac with Git installed, double-click **Back Up Tracker.command**. Open the newest folder in
+   **Backups**. It contains the committed source, Git history, tracked edits and the private local
+   `data/db.json` if present. Untracked files other than the local database are excluded.
+   **README.txt** gives the backup time, commit time and last local data change. All use India time.
+3. Copy the ZIP and the entire dated folder to an encrypted SSD. Keep earlier folders.
+   Check the copy with `shasum -a 256 -c SHA256SUMS` inside the copied folder and test the ZIP with
+   `unzip -t`. Do not share the desktop backup because it can contain local PINs.
+
+For a recovery test, use a separate empty tracker. Import the five CSVs individually using
+**Import CSV**. Rows with matching IDs are updated, so avoid testing against the live tracker.
 
 ## Daily totals for the money sheet
+
+Trips use Cash or UPI. The app counts older `T`, `T (online)` and `online` entries as UPI for
+display, CSV exports and the online total. It leaves stored history intact. Blank payment methods
+contribute to the overall collection only.
 
 `GET /api/daily-totals?key=...&from=2026-12-17` gives each day's money in (done trips), cash and online
 split, and expenses (opening balance left out, demo entries left out). It is read-only and shows only

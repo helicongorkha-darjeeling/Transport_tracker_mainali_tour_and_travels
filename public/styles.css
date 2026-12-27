@@ -91,7 +91,6 @@ a { color: inherit; text-decoration-color: var(--gold); text-underline-offset: 3
 .pinpad button:hover { background: var(--surface-2); } .pinpad button:active { transform: scale(.97); }
 .pinpad [data-k] { font: 500 13px var(--font-ui); color: var(--muted); }
 .err { color: var(--out); min-height: 1.2em; margin: 0; font-size: 14px; }
-.demo-hint { border-top: 1px solid var(--border); padding-top: 12px; margin: 4px 0 0; }
 
 /* ---------- app shell ---------- */
 .shell { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; }

@@ -34,9 +34,8 @@ async function reload() { S.data = await api('data'); }
 // ---------- login ----------
 function showLogin() {
   $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); $('#pin').focus();
-  // Show the demo PINs only while they still work, and learn the PIN length for the keypad.
+  window.PIN_LENGTH = 0;
   fetch('/api/hint').then(r => r.json()).then(h => {
-    $('#demo-hint').classList.toggle('hidden', !h.demoPins);
     window.PIN_LENGTH = h.pinLength || 0;
   }).catch(() => {});
 }
@@ -58,8 +57,7 @@ $('#my-pin').addEventListener('click', () => openModal(`<h2>Change my PIN</h2><d
   </div>${actions(false)}`,
   async obj => {
     if (obj.pin !== obj.again) throw new Error('The two new PINs are not the same');
-    const r = await api('my-pin', { method: 'PUT', body: { current: obj.current, pin: obj.pin } });
-    if (r.demoPins !== undefined) S.user.demoPins = r.demoPins;
+    await api('my-pin', { method: 'PUT', body: { current: obj.current, pin: obj.pin } });
     toast('PIN changed');
   }));
 
@@ -101,6 +99,9 @@ function route() {
   $('#nav').innerHTML = Object.entries(ROUTES).filter(([, v]) => !v.owner || isOwner())
     .map(([k, v]) => `<a href="#/${k}" class="${k === r ? 'active' : ''}">${icon(k)}<span>${v.label}</span></a>`).join('');
   ROUTES[r].render($('#view'), arg);
+  if (isOwner() && r !== 'data' && S.data.users.some(u => u.needsPinChange)) {
+    $('#view').insertAdjacentHTML('afterbegin', '<p class="out" role="alert">A default PIN is still in use. <a href="#/data">Change it in Logins and PINs</a>.</p>');
+  }
   window.scrollTo(0, 0);
 }
 
@@ -457,7 +458,7 @@ function tripForm(t) {
       <label class="full">Who took the money?
         <div class="seg"><label><input type="radio" name="collectedBy" value="driver" ${t.collectedBy !== 'office' ? 'checked' : ''}>Driver (hands it in later)</label>
         <label><input type="radio" name="collectedBy" value="office" ${t.collectedBy === 'office' ? 'checked' : ''}>Paid to office directly</label></div></label>
-      <label>Paid by<select name="payMode">${opt('', t.payMode, '-')}${opt('Cash', t.payMode)}${opt('T', t.payMode, 'T (online)')}</select></label>
+      <label>Paid by<select name="payMode">${opt('', t.payMode, '-')}${opt('Cash', t.payMode)}${opt('UPI', t.payMode)}</select></label>
       <label style="align-self:end" id="f-recv-wrap" title="Use this only for old entries. Normally record a handover instead."><span class="row" style="gap:6px;color:var(--text)"><input type="checkbox" name="received" ${t.received ? 'checked' : ''} style="width:auto"> Already settled (old Excel tick)</span></label>
       <label class="full">Remarks<input name="remarks" value="${esc(t.remarks)}" placeholder="e.g. avishek 1500 paid / norsang 1500 cash"></label>
     </div>${actions(isEdit)}`,
@@ -584,7 +585,7 @@ function renderDrivers(el) {
         <td class="num">${p.standardRate ? money(p.standardRate) : '-'}</td><td>${p.active ? 'active' : 'inactive'}</td></tr>`).join('')}</tbody></table></div></div>`;
   const driverForm = d => openModal(`<h2>${d.id ? 'Edit driver' : 'Add driver'}</h2><div class="form-grid">
       <label>Name<input name="name" value="${esc(d.name)}" required></label><label>Phone<input name="phone" value="${esc(d.phone)}"></label>
-      <label>Car number<input name="vehicleNo" value="${esc(d.vehicleNo)}" placeholder="WB 76 A 1234"></label><label>Car model<input name="vehicleModel" value="${esc(d.vehicleModel)}"></label>
+      <label>Car number<input name="vehicleNo" value="${esc(d.vehicleNo)}" placeholder="WB 76 A 4027"></label><label>Car model<input name="vehicleModel" value="${esc(d.vehicleModel)}"></label>
       <label class="full">Notes<input name="notes" value="${esc(d.notes)}"></label>
       <label><span class="row" style="gap:6px;color:var(--text)"><input type="checkbox" name="active" ${d.active !== false ? 'checked' : ''} style="width:auto"> Active</span></label>
     </div>${actions(!!d.id)}`,
@@ -631,11 +632,11 @@ function renderData(el) {
   el.innerHTML = `<div class="pagehead"><div><p class="eyebrow">Your data</p><h1>Import / export</h1></div></div>
     <div class="card" style="margin-bottom:16px" id="logins">
       <div class="row spread"><div><h2>Logins and PINs</h2>
-        ${S.user.demoPins ? `<p class="out small"><b>The demo PINs 1234 and 1111 still work.</b> Anyone who finds this page could log in, so give each person a new PIN now.</p>`
+        ${users.some(u => u.needsPinChange) ? '<p class="out small">Change each default PIN now. Choose a different PIN for each account.</p>'
           : '<p class="muted small">Each person logs in with their own PIN. Changing a PIN logs that person out on every phone and computer.</p>'}</div>
         <button class="btn sm" id="add-login">Add staff login</button></div>
       <div class="table-wrap"><table><thead><tr><th>Name</th><th>Role</th><th></th></tr></thead>
-        <tbody>${users.map(u => `<tr><td>${esc(u.name)}</td><td>${u.role === 'owner' ? 'Owner' : 'Office staff'}</td>
+        <tbody>${users.map(u => `<tr><td>${esc(u.name)}${u.needsPinChange ? ' <b class="out small">Default PIN</b>' : ''}</td><td>${u.role === 'owner' ? 'Owner' : 'Office staff'}</td>
           <td class="num"><button class="btn sm" data-pin="${esc(u.id)}">Change PIN</button>
           ${u.role !== 'owner' ? `<button class="btn sm ghost" data-rm="${esc(u.id)}">Remove</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
     </div>
@@ -649,7 +650,8 @@ function renderData(el) {
         <div id="xlsx-preview" class="section"></div>
       </div>
       <div class="card"><h2>Export (opens in Excel)</h2>
-        <p class="muted">Download everything as CSV files for backup or your accountant.</p>
+        <p class="muted small">Save all five CSV files together with the date and time in India. Logins and activity history are excluded.</p>
+        <p><a class="btn primary" href="/api/export/backup.zip" download>Download dated backup</a></p>
         <div class="row">${['trips', 'expenses', 'handovers', 'drivers', 'places'].map(c => `<a class="btn" href="/api/export/${c}.csv">${c[0].toUpperCase() + c.slice(1)} CSV</a>`).join('')}</div>
         <h2 class="section">Import CSV</h2>
         <p class="muted small">Same columns as the export. Rows with an existing id are updated, others are added.</p>
@@ -703,12 +705,11 @@ function renderData(el) {
 function loginForm(u) {
   openModal(`<h2>${u ? 'Change PIN for ' + esc(u.name) : 'New staff login'}</h2><div class="form-grid">
       <label>Name<input name="name" value="${esc(u?.name || '')}" required maxlength="60"></label>
-      <label>New PIN (4 to 8 digits)<input name="pin" inputmode="numeric" pattern="\\d{4,8}" autocomplete="new-password" ${u ? 'placeholder="Empty keeps the old PIN"' : 'required'}></label>
-      <p class="full muted small">${u ? 'Tell ' + esc(u.name) + ' the new PIN in person. ' : 'Staff can fill in the day sheet and driver cash, but cannot delete or see the dashboard. '}When everyone's PIN has the same number of digits, the keypad logs in as soon as the last digit is tapped.</p>
+      <label>New PIN (4 to 8 digits)<input type="password" name="pin" inputmode="numeric" pattern="\\d{4,8}" autocomplete="new-password" ${u ? 'placeholder="Empty keeps the old PIN"' : 'required'}></label>
+      <p class="full muted small">${u ? 'Tell ' + esc(u.name) + ' the new PIN in person. ' : 'Staff can view the dashboard and record trips, expenses and handovers. Only the owner can delete records. '}When everyone's PIN has the same number of digits, the keypad logs in as soon as the last digit is tapped.</p>
     </div>${actions(false)}`,
     async obj => {
       const r = await api(u ? 'users/' + u.id : 'users', { method: u ? 'PUT' : 'POST', body: obj });
-      if (r.demoPins !== undefined) S.user.demoPins = r.demoPins;
       if (u && u.id === S.user.id) { S.user.name = r.name; $('#who').textContent = r.name; }
       toast(u ? 'Saved' : 'Login added');
     });
@@ -749,7 +750,7 @@ function parseWorkbook(wb) {
         const txt = String(colRaw ?? '').trim().toLowerCase();
         const status = /canc/.test(txt) ? 'cancelled' : (txt === 'no' || (!txt && !num)) ? 'no charge' : 'done';
         const rem = String(v(c.remarks) ?? '').trim();
-        const payMode = /^t$/i.test(rem) ? 'T' : /^cash$/i.test(rem) ? 'Cash' : '';
+        const payMode = /^(t|t\s*\(online\)|upi|online)$/i.test(rem) ? 'UPI' : /^cash$/i.test(rem) ? 'Cash' : '';
         trips.push({ drivers: String(drv || '').split(/\s*,\s*/).filter(Boolean).join(', ') || '(not entered)', pax: String(v(c.pax) ?? ''), place: String(v(c.place) ?? '').trim(),
           collection: status === 'done' ? num : null, status, received: v(c.received) === true || String(v(c.received)).toUpperCase() === 'TRUE',
           payMode, remarks: payMode ? '' : rem });
