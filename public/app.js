@@ -33,6 +33,7 @@ async function reload() { S.data = await api('data'); }
 
 // ---------- login ----------
 function showLogin() {
+  S.entrySearch = null;
   $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); $('#pin').focus();
   window.PIN_LENGTH = 0;
   fetch('/api/hint').then(r => r.json()).then(h => {
@@ -83,6 +84,7 @@ const ROUTES = {
 };
 // Simple line icons (24px grid, drawn with currentColor).
 const ICONS = {
+  search: '<circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/>',
   dashboard: '<path d="M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-4H4zM14 4v4h6V4z"/>',
   day: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4M8 14h3M8 17h6"/>',
   cash: '<rect x="3" y="7" width="18" height="12" rx="2"/><path d="M3 11h18M7 15h3"/><path d="M6 7l9-3 2 3"/>',
@@ -188,7 +190,7 @@ function perDriver(trips, exps) {
     .sort((a, b) => b.collection - a.collection);
 }
 
-// ---------- dashboard (owner) ----------
+// ---------- dashboard (staff + owner) ----------
 const PERIODS = {
   today: ['Today', () => [todayIso(), todayIso()]],
   yesterday: ['Yesterday', () => [addDays(todayIso(), -1), addDays(todayIso(), -1)]],
@@ -197,6 +199,131 @@ const PERIODS = {
   d30: ['Last 30 days', () => [addDays(todayIso(), -29), todayIso()]],
   all: ['All time', () => ['', '']],
 };
+function searchBox(id, label, placeholder) {
+  return `<div class="entry-search">
+    ${icon('search')}<input type="search" id="${id}" aria-label="${label}" placeholder="${placeholder}" autocomplete="off">
+  </div>`;
+}
+
+// Search uses its own period, leaving the original dashboard period intact on close.
+function setupDashboardSearch(period) {
+  const input = $('#entry-query'), button = $('#browse-entries'), range = $('#period');
+  const overview = $('#overview'), panel = $('#entry-results'), type = $('#entry-type');
+  const dates = $('#dashboard-dates'), originalDates = dates.textContent;
+  const state = S.entrySearch ||= { query: '', period: 'all', type: 'all', open: false };
+  let rows;
+  input.value = state.query;
+  type.value = state.type;
+
+  function render() {
+    overview.hidden = state.open;
+    panel.hidden = !state.open;
+    button.textContent = state.open ? 'Close' : 'All entries';
+    button.setAttribute('aria-expanded', String(state.open));
+    range.value = state.open ? state.period : period;
+    input.placeholder = state.open && state.period !== 'all'
+      ? 'Search this period by driver, place or remarks'
+      : 'Search all dates by driver, place or remarks';
+    if (!state.open) { dates.textContent = originalDates; return; }
+
+    // Sort once, then filter locally as the user types. Never reorder the day sheet.
+    rows ||= EntrySearch.index(S.data).sort((a, b) => b.date.localeCompare(a.date));
+    const [from, to] = PERIODS[state.period][1]();
+    dates.textContent = from ? fmtDate(from) + ' to ' + fmtDate(to) : 'All dates';
+    const { matches, totals, counts } = EntrySearch.match(rows, state.query, state.type, from, to);
+    const total = (label, amount, cls = '') =>
+      `<div><span class="muted small">${label}</span><b class="${cls}">${money(amount)}</b></div>`;
+    $('#entry-count').textContent = matches.length + (matches.length === 1 ? ' entry' : ' entries');
+    $('#entry-totals').innerHTML = [
+      counts.trip && total('Trip collections', totals.trip, 'in'),
+      counts.expense && total('Total expenses', totals.expense, 'out'),
+      counts.trip && counts.expense && total('Collections − expenses', totals.trip - totals.expense),
+      counts.handover && total('Handed in', totals.handover),
+      totals.opening && total('Opening balance (excluded)', totals.opening, 'muted'),
+    ].filter(Boolean).join('');
+    $('#shared-note').hidden = !matches.some(r => r.type === 'trip' && r.driver?.includes(',') && r.amount);
+    const list = $('#entry-list');
+    if (!matches.length) {
+      list.innerHTML = '<div class="empty">No matching entries. Try a different search or date range.</div>';
+      return;
+    }
+
+    list.innerHTML = `<table class="entry-table">
+      <thead><tr><th>Date</th><th>Type</th><th>Driver</th><th>Details</th><th class="hide-sm">Entered by</th><th class="num">Amount</th></tr></thead>
+      <tbody></tbody></table><button type="button" class="btn block" id="more-entries">Show more</button>`;
+    const more = $('#more-entries'), body = $('tbody', list);
+    const tags = { trip: 'Trip', expense: 'Expense', handover: 'Handover' };
+    let shown = 0;
+    function appendRows() {
+      const batch = matches.slice(shown, shown + 100);
+      body.insertAdjacentHTML('beforeend', batch.map(r => `<tr>
+        <td class="result-date"><a href="#/day/${encodeURIComponent(r.date)}">${esc(r.label)}</a></td>
+        <td class="result-type">${tags[r.type]}</td>
+        <td class="result-driver"><b>${esc(r.driver || '—')}</b></td>
+        <td class="result-details">${esc(r.description)}</td>
+        <td class="hide-sm muted small">${esc(r.createdBy)}</td>
+        <td class="num result-amount ${r.opening ? 'muted' : r.type === 'expense' ? 'out' : r.type === 'trip' ? 'in' : ''}">
+          ${r.amount == null ? '—' : money(r.amount)}</td>
+      </tr>`).join(''));
+      shown += batch.length;
+      more.classList.toggle('hidden', shown === matches.length);
+      more.textContent = `Show more · ${shown} of ${matches.length} entries`;
+    }
+    more.onclick = appendRows;
+    appendRows();
+  }
+  function close() {
+    state.query = input.value = '';
+    state.type = type.value = 'all';
+    state.period = 'all';
+    state.open = false;
+    render();
+    input.focus();
+  }
+  button.onclick = () => {
+    if (state.open) return close();
+    state.open = true;
+    render();
+    input.focus();
+  };
+  input.oninput = () => {
+    state.query = input.value;
+    if (!state.query.trim()) return close();
+    state.open = true;
+    render();
+  };
+  input.onkeydown = e => {
+    if (e.key === 'Escape') { e.preventDefault(); close(); }
+    if (e.key === 'Enter' && !state.open) { state.open = true; render(); }
+  };
+  type.onchange = () => { state.type = type.value; render(); };
+  range.onchange = () => {
+    if (!state.open) { location.hash = '#/dashboard/' + range.value; return; }
+    state.period = range.value;
+    render();
+  };
+  render();
+}
+
+function setupExpenseSearch(expenses) {
+  const input = $('#expense-query'), rows = EntrySearch.index({ expenses });
+  const tableRows = [...document.querySelectorAll('[data-exp]')];
+  input.oninput = () => {
+    const { matches, totals } = EntrySearch.match(rows, input.value);
+    const visible = new Set(matches);
+    tableRows.forEach((tr, i) => { tr.hidden = !visible.has(rows[i]); });
+    const filtered = Boolean(input.value.trim());
+    const label = filtered ? `Matching expenses · ${matches.length} of ${expenses.length}` : 'Total expenses';
+    $('#expense-total').textContent = money(totals.expense);
+    $('#expense-count').textContent = label;
+    $('#expense-opening').hidden = !totals.opening;
+    $('#expense-with-opening').textContent = money(totals.expense + totals.opening);
+    $('#expense-opening-label').textContent = `Including opening balance of ${money(totals.opening)}`;
+    $('#expense-empty').hidden = matches.length > 0;
+  };
+  if (expenses.length) input.oninput();
+}
+
 function renderDashboard(el, period = 'month') {
   if (!PERIODS[period]) period = 'month';
   const [from, to] = PERIODS[period][1]();
@@ -219,10 +346,27 @@ function renderDashboard(el, period = 'month') {
   const rate = code => S.data.places.find(p => p.code.toLowerCase() === String(code).toLowerCase());
 
   el.innerHTML = `
-    <div class="pagehead">
-      <div><p class="eyebrow">${isOwner() ? 'Owner overview' : 'Overview'}</p><h1>Dashboard</h1><div class="muted">${from ? `${fmtDate(from)} to ${fmtDate(to)}` : 'All time'}</div></div>
-      <select id="period" style="width:auto">${Object.entries(PERIODS).map(([k, v]) => `<option value="${k}" ${k === period ? 'selected' : ''}>${v[0]}</option>`).join('')}</select>
+    <div class="pagehead dashboard-head">
+      <div><p class="eyebrow">${isOwner() ? 'Owner overview' : 'Overview'}</p><h1>Dashboard</h1><div class="muted" id="dashboard-dates">${from ? `${fmtDate(from)} to ${fmtDate(to)}` : 'All time'}</div></div>
+      <div class="dashboard-search">
+        ${searchBox('entry-query', 'Search entries', 'Search all dates by driver, place or remarks')}
+        <button type="button" class="btn" id="browse-entries" aria-controls="entry-results">All entries</button>
+      </div>
+      <select id="period" aria-label="Date range" style="width:auto">${Object.entries(PERIODS).map(([k, v]) => `<option value="${k}" ${k === period ? 'selected' : ''}>${v[0]}</option>`).join('')}</select>
     </div>
+    <section class="card" id="entry-results" hidden aria-label="Matching entries">
+      <div class="row spread">
+        <h2 id="entry-count" aria-live="polite"></h2>
+        <select id="entry-type" aria-label="Entry type">
+          <option value="all">All types</option><option value="trip">Trips</option>
+          <option value="expense">Expenses</option><option value="handover">Handovers</option>
+        </select>
+      </div>
+      <div id="entry-totals" aria-live="polite"></div>
+      <p id="shared-note" class="small muted" hidden>Shared trips show the full collection once. The per-driver dashboard splits it between drivers.</p>
+      <div id="entry-list" class="table-wrap"></div>
+    </section>
+    <div id="overview">
     <div class="grid kpis">
       ${kpi('Collection (money in)', money(s.collection), `${s.done.length} trips done`, 'in')}
       ${kpi('Expenses (money out)', money(s.expense), `${s.exps.filter(countsAsExpense).length} entries`, 'out')}
@@ -271,8 +415,9 @@ function renderDashboard(el, period = 'month') {
       <div class="row spread"><h2>Latest updates</h2><a href="#/activity">Full activity log →</a></div>
       ${lateEdits.length ? `<p class="small out">⚠ ${lateEdits.length} change${lateEdits.length > 1 ? 's were' : ' was'} made to an earlier day's sheet in this period. <a href="#/activity/late">Review them</a></p>` : ''}
       ${feed(S.data.activity.slice(0, 12))}
-    </div>` : ''}`;
-  $('#period').onchange = e => { location.hash = '#/dashboard/' + e.target.value; };
+    </div>` : ''}
+    </div>`;
+  setupDashboardSearch(period);
 }
 function kpi(label, value, sub, cls = '') {
   return `<div class="card kpi"><div class="label">${label}</div><div class="value ${cls}">${value}</div><div class="sub">${sub || ''}</div></div>`;
@@ -337,13 +482,17 @@ function renderDay(el, date) {
       </table></div>` : '<div class="empty">No trips entered for this day yet.</div>'}
     </div>
     <div class="card section">
-      <div class="row spread"><h2>Expenses</h2><button class="btn out-btn" id="add-exp">+ Add expense</button></div>
+      <div class="row spread expense-head"><h2>Expenses</h2>
+        ${exps.length ? searchBox('expense-query', 'Search this day’s expenses', 'Search expenses') : ''}
+        <button class="btn out-btn" id="add-exp">+ Add expense</button></div>
       ${exps.length ? `<div class="table-wrap"><table>
         <thead><tr><th class="num">Amount</th><th>Expense remarks</th><th>Driver</th><th>Paid by</th><th class="hide-sm">Entered by</th></tr></thead>
-        <tbody>${exps.map(e => `<tr class="click" data-exp="${e.id}">
+        <tbody>${exps.map(e => `<tr class="click" data-exp="${esc(e.id)}">
           <td class="num"><b>${money(e.amount)}</b></td><td>${esc(e.remarks)}</td><td>${esc(e.driver)}</td>
           <td>${e.paidBy === 'driver' ? '<span class="chip ongoing">driver, from cash</span>' : '<span class="muted small">office</span>'}</td><td class="hide-sm muted small">${esc(e.createdBy)}${e.updatedAt ? ' · edited' : ''}</td></tr>`).join('')}</tbody>
-        <tfoot><tr><td class="num">${money(s.expense + opening)}</td><td colspan="4"></td></tr></tfoot>
+        <tfoot aria-live="polite"><tr id="expense-empty" hidden><td colspan="5" class="empty">No matching expenses for this day.</td></tr>
+          <tr><td class="num" id="expense-total"></td><td colspan="4" id="expense-count"></td></tr>
+          <tr id="expense-opening" hidden><td class="num" id="expense-with-opening"></td><td colspan="4" id="expense-opening-label"></td></tr></tfoot>
       </table></div>` : '<div class="empty">No expenses entered for this day yet.</div>'}
     </div>
     <div class="card section">
@@ -357,6 +506,7 @@ function renderDay(el, date) {
   $('#pick').onchange = e => { location.hash = '#/day/' + e.target.value; };
   $('#add-trip').onclick = () => tripForm({ date });
   $('#add-exp').onclick = () => expenseForm({ date });
+  if (exps.length) setupExpenseSearch(exps);
   $('#add-hand').onclick = () => handoverForm({ date });
   el.querySelectorAll('[data-hand]').forEach(tr => tr.onclick = () => handoverForm(S.data.handovers.find(h => h.id === tr.dataset.hand)));
   el.querySelectorAll('[data-trip]').forEach(tr => tr.onclick = e => { if (!e.target.closest('[data-stop]')) tripForm(S.data.trips.find(t => t.id === tr.dataset.trip)); });
